@@ -601,9 +601,8 @@ class Socks5Server:
             else:
                 target_host = socket.inet_ntoa(ip_bytes)
 
-            # Auth check: if users are configured, enforce valid userid
-            users = self.user_manager.get_all_users()
-            if users and not self.user_manager.has_user(userid):
+            # Auth check: strictly require a registered user even if users.json is empty
+            if not userid or not self.user_manager.has_user(userid):
                 logger.warning(f"[{client_ip}] SOCKS4 auth failed: user '{userid}' not allowed")
                 client_writer.write(b"\x00\x5b\x00\x00\x00\x00\x00\x00")
                 await client_writer.drain()
@@ -667,24 +666,20 @@ class Socks5Server:
                     k, v = h_str.split(":", 1)
                     headers[k.strip().lower()] = v.strip()
 
-            # Auth check
-            username = "anon"
+            # Auth check: strictly require registered user credentials
+            username = ""
             authenticated = False
-            all_users = self.user_manager.get_all_users()
-            if not all_users:
-                authenticated = True
-            else:
-                p_auth = headers.get("proxy-authorization", "")
-                if p_auth.lower().startswith("basic "):
-                    try:
-                        raw = base64.b64decode(p_auth[6:].strip()).decode("utf-8", errors="ignore")
-                        if ":" in raw:
-                            u, p = raw.split(":", 1)
-                            if self.user_manager.authenticate(u, p):
-                                username = u
-                                authenticated = True
-                    except Exception:
-                        pass
+            p_auth = headers.get("proxy-authorization", "")
+            if p_auth.lower().startswith("basic "):
+                try:
+                    raw = base64.b64decode(p_auth[6:].strip()).decode("utf-8", errors="ignore")
+                    if ":" in raw:
+                        u, p = raw.split(":", 1)
+                        if self.user_manager.authenticate(u, p):
+                            username = u
+                            authenticated = True
+                except Exception:
+                    pass
 
             if not authenticated:
                 logger.warning(f"[{client_ip}] HTTP proxy auth required")
